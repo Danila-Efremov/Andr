@@ -35,6 +35,13 @@ set APP_HOME=%DIRNAME%
 @rem Resolve any "." and ".." in APP_HOME to make it shorter.
 for %%i in ("%APP_HOME%") do set APP_HOME=%%~fi
 
+@rem Keep the wrapper distribution in the project so a locked user-level
+@rem Gradle cache cannot prevent the build from starting on Windows.
+if not defined GRADLE_USER_HOME set GRADLE_USER_HOME=%TEMP%\Book-gradle
+
+@rem Prefer Android Studio's bundled JDK 21 when JAVA_HOME is not supplied.
+if not defined JAVA_HOME if exist "D:\Programs\Android\Android Studio\jbr\bin\java.exe" set JAVA_HOME=D:\Programs\Android\Android Studio\jbr
+
 @rem Add default JVM options here. You can also use JAVA_OPTS and GRADLE_OPTS to pass JVM options to this script.
 set DEFAULT_JVM_OPTS="-Xmx64m" "-Xms64m"
 
