@@ -1,6 +1,14 @@
 package com.example.book
 
 import android.os.Bundle
+import androidx.room.Database
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Room
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -17,11 +25,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -47,10 +57,15 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.Flow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,26 +105,105 @@ private enum class BookStatus(val label: String) {
     ALL("Все"), READING("Читаю"), PLANNED("В планах"), FINISHED("Прочитано")
 }
 
-private data class Book(val title: String, val author: String, val status: BookStatus, val progress: String)
+private enum class PersonalRating(val label: String) {
+    LIKED("Понравилось"), NEUTRAL("50/50"), DISLIKED("Не понравилось")
+}
 
-private fun Book.encode(): String = listOf(title, author, status.name, progress).joinToString("\u001f")
-private fun decodeBook(value: String): Book? = value.split("\u001f").takeIf { it.size == 4 }?.let {
-    runCatching { Book(it[0], it[1], BookStatus.valueOf(it[2]), it[3]) }.getOrNull()
+private data class Book(
+    val title: String,
+    val author: String,
+    val publisher: String = "",
+    val year: String = "",
+    val genre: String = "",
+    val language: String = "Русский",
+    val totalPages: Int,
+    val readPages: Int,
+    val rating: PersonalRating? = null,
+    val notes: String = ""
+) {
+    val status: BookStatus
+        get() = when {
+            totalPages > 0 && readPages >= totalPages -> BookStatus.FINISHED
+            readPages > 0 -> BookStatus.READING
+            else -> BookStatus.PLANNED
+        }
+    val progress: String get() = "Страницы $readPages из $totalPages"
+}
+
+@Entity(tableName = "books")
+data class BookEntity(
+    @androidx.room.PrimaryKey val title: String,
+    val author: String,
+    val publisher: String = "",
+    val year: String = "",
+    val genre: String = "",
+    val language: String = "Русский",
+    val totalPages: Int,
+    val readPages: Int,
+    val rating: String? = null,
+    val notes: String = ""
+)
+
+@Dao
+interface BookDao {
+    @Query("SELECT * FROM books ORDER BY title COLLATE NOCASE")
+    fun observeAll(): Flow<List<BookEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(book: BookEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(books: List<BookEntity>)
+
+    @Query("DELETE FROM books WHERE title IN (:titles)")
+    suspend fun deleteByTitles(titles: List<String>)
+}
+
+@Database(entities = [BookEntity::class], version = 1, exportSchema = false)
+abstract class BookDatabase : RoomDatabase() {
+    abstract fun bookDao(): BookDao
+}
+
+private fun Book.toEntity() = BookEntity(title, author, publisher, year, genre, language, totalPages, readPages, rating?.name, notes)
+private fun BookEntity.toBook() = Book(title, author, publisher, year, genre, language, totalPages, readPages, rating?.let { runCatching { PersonalRating.valueOf(it) }.getOrNull() }, notes)
+
+private fun Book.encode(): String = listOf(title, author, publisher, year, genre, language, totalPages.toString(), readPages.toString(), rating?.name.orEmpty(), notes).joinToString("\u001f")
+private fun decodeBook(value: String): Book? {
+    val parts = value.split("\u001f")
+    return when {
+        parts.size >= 10 -> runCatching { Book(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6].toInt(), parts[7].toInt(), parts[8].ifBlank { null }?.let(PersonalRating::valueOf), parts.drop(9).joinToString("\u001f")) }.getOrNull()
+        parts.size == 4 -> runCatching { Book(parts[0], parts[1], totalPages = parts[2].toInt(), readPages = parts[3].toInt()) }.getOrNull()
+            ?: runCatching {
+                val legacyStatus = BookStatus.valueOf(parts[2])
+                val legacyPercent = Regex("(\\d+)%").find(parts[3])?.groupValues?.get(1)?.toIntOrNull() ?: if (legacyStatus == BookStatus.FINISHED) 100 else 0
+                Book(parts[0], parts[1], totalPages = 100, readPages = legacyPercent.coerceIn(0, 100))
+            }.getOrNull()
+        else -> null
+    }
 }
 
 private val sampleBooks = listOf(
-    Book("Мастер и Маргарита", "Михаил Булгаков", BookStatus.READING, "Глава 12 · 42%"),
-    Book("Атомные привычки", "Джеймс Клир", BookStatus.FINISHED, "Прочитано вчера"),
-    Book("Властелин колец", "Дж. Р. Р. Толкин", BookStatus.PLANNED, "Добавлено 12 декабря"),
-    Book("Три товарища", "Эрих Мария Ремарк", BookStatus.READING, "Страница 86 · 18%"),
-    Book("Дюна", "Фрэнк Герберт", BookStatus.PLANNED, "Добавлено 8 декабря")
+    Book("Мастер и Маргарита", "Михаил Булгаков", totalPages = 480, readPages = 202),
+    Book("Атомные привычки", "Джеймс Клир", totalPages = 320, readPages = 320),
+    Book("Властелин колец", "Дж. Р. Р. Толкин", totalPages = 1000, readPages = 0),
+    Book("Три товарища", "Эрих Мария Ремарк", totalPages = 350, readPages = 63),
+    Book("Дюна", "Фрэнк Герберт", totalPages = 540, readPages = 0)
 )
 
 @Composable
 fun BookApp() {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("book_settings", android.content.Context.MODE_PRIVATE) }
-    val savedBooks = remember { preferences.getStringSet("books", emptySet()).orEmpty().mapNotNull(::decodeBook) }
+    val database = remember { Room.databaseBuilder(context, BookDatabase::class.java, "books.db").build() }
+    val dao = remember { database.bookDao() }
+    val roomBooks by dao.observeAll().collectAsStateWithLifecycle(emptyList())
+    LaunchedEffect(Unit) {
+        if (!preferences.getBoolean("room_seeded", false)) {
+            val legacyBooks = preferences.getStringSet("books", emptySet()).orEmpty().mapNotNull(::decodeBook)
+            dao.upsertAll(if (legacyBooks.isNotEmpty()) legacyBooks.map(Book::toEntity) else sampleBooks.map(Book::toEntity))
+            preferences.edit().putBoolean("room_seeded", true).apply()
+        }
+    }
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.LIBRARY) }
     var appTheme by remember { mutableStateOf(preferences.getString("theme", AppTheme.SYSTEM.name)!!.let(AppTheme::valueOf)) }
     var appLanguage by remember { mutableStateOf(preferences.getString("language", AppLanguage.RUSSIAN.name)!!.let(AppLanguage::valueOf)) }
@@ -144,7 +238,7 @@ fun BookApp() {
                 }
             ) {
                 when (currentDestination) {
-                    AppDestination.LIBRARY -> LibraryScreen(preferences, savedBooks, selectedBooks, deleteRequested) { deleteRequested = false }
+                    AppDestination.LIBRARY -> LibraryScreen(dao, roomBooks.map(BookEntity::toBook), selectedBooks, deleteRequested) { deleteRequested = false }
                     AppDestination.EMPTY -> EmptyScreen()
                     AppDestination.SETTINGS -> SettingsScreen(appTheme, appLanguage, { appTheme = it }, { appLanguage = it })
                 }
@@ -155,12 +249,22 @@ fun BookApp() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryScreen(preferences: android.content.SharedPreferences, savedBooks: List<Book>, selectedBooks: MutableList<String>, deleteRequested: Boolean, onDeleteHandled: () -> Unit) {
+private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: MutableList<String>, deleteRequested: Boolean, onDeleteHandled: () -> Unit) {
+    val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var selectedStatus by rememberSaveable { mutableStateOf(BookStatus.ALL) }
     var selectedBook by rememberSaveable { mutableStateOf<Book?>(null) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
-    val books = remember { mutableStateListOf<Book>().apply { addAll(if (preferences.contains("books")) savedBooks else sampleBooks) } }
+    val books = remember {
+        mutableStateListOf<Book>().apply {
+            addAll(savedBooks.sortedBy { it.title.lowercase() })
+        }
+    }
+    LaunchedEffect(savedBooks) {
+        books.clear()
+        books.addAll(savedBooks.sortedBy { it.title.lowercase() })
+        selectedBook = selectedBook?.let { current -> books.firstOrNull { it.title == current.title } }
+    }
     val selectionMode = selectedBooks.isNotEmpty()
     LaunchedEffect(deleteRequested) {
         if (deleteRequested) {
@@ -168,20 +272,39 @@ private fun LibraryScreen(preferences: android.content.SharedPreferences, savedB
             // prevents the command from firing again after navigation.
             onDeleteHandled()
             books.removeAll { it.title in selectedBooks }
-            preferences.edit().putStringSet("books", books.map(Book::encode).toSet()).apply()
+            scope.launch { dao.deleteByTitles(selectedBooks.toList()) }
             selectedBooks.clear()
         }
     }
 
     if (selectedBook != null) {
-        BookDetailsScreen(selectedBook!!, onBack = { selectedBook = null })
+        BookDetailsScreen(
+            book = selectedBook!!,
+            onBack = { selectedBook = null },
+            onReadPagesChanged = { readPages ->
+                val index = books.indexOfFirst { it.title == selectedBook!!.title }
+                if (index >= 0) {
+                    books[index] = books[index].copy(readPages = readPages)
+                    scope.launch { dao.upsert(books[index].toEntity()) }
+                    selectedBook = books[index]
+                }
+            },
+            onBookChanged = { updatedBook ->
+                val index = books.indexOfFirst { it.title == selectedBook!!.title }
+                if (index >= 0) {
+                    books[index] = updatedBook
+                    scope.launch { dao.upsert(updatedBook.toEntity()) }
+                    selectedBook = updatedBook
+                }
+            }
+        )
         return
     }
 
     val filteredBooks = books.filter { book ->
         (selectedStatus == BookStatus.ALL || book.status == selectedStatus) &&
             (query.isBlank() || book.title.contains(query, true) || book.author.contains(query, true))
-    }
+    }.sortedBy { it.title.lowercase() }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -256,9 +379,10 @@ private fun LibraryScreen(preferences: android.content.SharedPreferences, savedB
     if (showAddDialog) {
         AddBookDialog(
             onDismiss = { showAddDialog = false },
-            onAdd = { title, author, status ->
-                books.add(Book(title, author, status, "Добавлено только что"))
-                preferences.edit().putStringSet("books", books.map(Book::encode).toSet()).apply()
+            onAdd = { title, author, totalPages ->
+                books.add(Book(title, author, totalPages = totalPages, readPages = 0))
+                books.sortBy { it.title.lowercase() }
+                scope.launch { dao.upsert(books.first { it.title == title }.toEntity()) }
                 selectedStatus = BookStatus.ALL
                 query = ""
                 showAddDialog = false
@@ -268,11 +392,12 @@ private fun LibraryScreen(preferences: android.content.SharedPreferences, savedB
 }
 
 @Composable
-private fun AddBookDialog(onDismiss: () -> Unit, onAdd: (String, String, BookStatus) -> Unit) {
+private fun AddBookDialog(onDismiss: () -> Unit, onAdd: (String, String, Int) -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
     var author by rememberSaveable { mutableStateOf("") }
-    var status by rememberSaveable { mutableStateOf(BookStatus.PLANNED) }
-    val canAdd = title.trim().isNotEmpty() && author.trim().isNotEmpty()
+    var totalPagesText by rememberSaveable { mutableStateOf("") }
+    val totalPages = totalPagesText.toIntOrNull()
+    val canAdd = title.trim().isNotEmpty() && author.trim().isNotEmpty() && totalPages != null && totalPages > 0
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -295,20 +420,18 @@ private fun AddBookDialog(onDismiss: () -> Unit, onAdd: (String, String, BookSta
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Автор") }
                 )
-                Text("Статус", fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(BookStatus.READING, BookStatus.PLANNED, BookStatus.FINISHED).forEach { option ->
-                        FilterChip(
-                            selected = status == option,
-                            onClick = { status = option },
-                            label = { Text(option.label, fontSize = 11.sp) }
-                        )
-                    }
-                }
+                OutlinedTextField(
+                    value = totalPagesText,
+                    onValueChange = { totalPagesText = it.filter(Char::isDigit) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Количество страниц") }
+                )
             }
         },
         confirmButton = {
-            TextButton(enabled = canAdd, onClick = { onAdd(title.trim(), author.trim(), status) }) {
+            TextButton(enabled = canAdd, onClick = { onAdd(title.trim(), author.trim(), totalPages!!) }) {
                 Text("Добавить")
             }
         },
@@ -349,7 +472,12 @@ private fun BookCard(book: Book, selected: Boolean, onClick: () -> Unit, onLongC
 }
 
 @Composable
-private fun BookDetailsScreen(book: Book, onBack: () -> Unit) {
+private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged: (Int) -> Unit, onBookChanged: (Book) -> Unit) {
+    var readPages by rememberSaveable(book.title) { mutableStateOf(book.readPages) }
+    var rating by rememberSaveable(book.title) { mutableStateOf(book.rating) }
+    var notes by rememberSaveable(book.title) { mutableStateOf(book.notes) }
+    var showPageWheel by rememberSaveable { mutableStateOf(false) }
+    var showEditDialog by rememberSaveable { mutableStateOf(false) }
     Scaffold { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
@@ -360,7 +488,23 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onBack) { Text("←", fontSize = 48.sp) }
+                    IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("←", fontSize = 48.sp, modifier = Modifier.offset(y = (-20).dp))
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { showEditDialog = true }, modifier = Modifier.size(48.dp)) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("✎", fontSize = 28.sp, modifier = Modifier.rotate(100f))
+                        }
+                    }
                 }
             }
             item {
@@ -390,34 +534,187 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit) {
                     Spacer(Modifier.height(26.dp))
                     Text("Прогресс чтения", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        progress = { progressValue(book) },
-                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))
-                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().clickable { showPageWheel = true }
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { progressValue(book.copy(readPages = readPages)) },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(8.dp))
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Нажмите на полоску, чтобы изменить прогресс",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(book.progress, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(progressPercent(book), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        Text("$readPages из ${book.totalPages} страниц", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(progressPercent(book.copy(readPages = readPages)), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(28.dp))
                     Text("О книге", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Книга добавлена в вашу библиотеку. Здесь можно будет хранить заметки, оценку и дополнительные сведения.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 22.sp
-                    )
+                    Text("Издательство: ${book.publisher.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Год: ${book.year.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Жанр: ${book.genre.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Язык: ${book.language.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                     Spacer(Modifier.height(14.dp))
+                     Text("Личная оценка", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+                         PersonalRating.entries.forEach { option ->
+                             FilterChip(
+                                 selected = rating == option,
+                                 onClick = {
+                                     rating = option
+                                     onBookChanged(book.copy(readPages = readPages, rating = option, notes = notes))
+                                 },
+                                 label = { Text(option.label) }
+                             )
+                         }
+                     }
+                     Spacer(Modifier.height(14.dp))
+                     Text("Заметки", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                     OutlinedTextField(
+                         value = notes,
+                         onValueChange = {
+                             notes = it
+                             onBookChanged(book.copy(readPages = readPages, rating = rating, notes = it))
+                         },
+                         placeholder = { Text("Нет заметок") },
+                         minLines = 3,
+                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                     )
                 }
             }
         }
     }
+
+    if (showPageWheel) {
+        var pickerPage by remember { mutableStateOf(readPages) }
+        AlertDialog(
+            onDismissRequest = { showPageWheel = false },
+            title = { Text("Прогресс чтения") },
+            text = {
+                PageWheelPicker(
+                    currentPage = pickerPage,
+                    totalPages = book.totalPages,
+                    onPageChanged = { pickerPage = it }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    readPages = pickerPage
+                    onReadPagesChanged(pickerPage)
+                    showPageWheel = false
+                }) { Text("Сохранить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPageWheel = false }) { Text("Отмена") }
+            }
+        )
+    }
+    if (showEditDialog) {
+        EditBookDialog(
+            book = book,
+            onDismiss = { showEditDialog = false },
+            onSave = { updatedBook ->
+                onBookChanged(updatedBook)
+                showEditDialog = false
+            }
+        )
+    }
 }
 
-private fun progressValue(book: Book): Float = when (book.status) {
-    BookStatus.FINISHED -> 1f
-    BookStatus.READING -> if (book.progress.contains("42")) .42f else .18f
-    BookStatus.PLANNED, BookStatus.ALL -> 0f
+@Composable
+private fun PageWheelPicker(currentPage: Int, totalPages: Int, onPageChanged: (Int) -> Unit) {
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = currentPage.coerceIn(0, totalPages))
+    val pageRange = 0..totalPages
+
+    LaunchedEffect(state.firstVisibleItemIndex) {
+        val centeredPage = state.firstVisibleItemIndex.coerceIn(0, totalPages)
+        if (centeredPage != currentPage) onPageChanged(centeredPage)
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+        Text("Прочитано страниц", fontWeight = FontWeight.SemiBold)
+        Box(
+            modifier = Modifier.fillMaxWidth().height(168.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            LazyColumn(
+                state = state,
+                modifier = Modifier.fillMaxWidth().height(168.dp),
+                contentPadding = PaddingValues(vertical = 64.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                items(pageRange.toList()) { page ->
+                    val selected = page == currentPage
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = page.toString(),
+                            fontSize = if (selected) 25.sp else 18.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().height(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+            )
+        }
+        Text("из $totalPages страниц", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
+
+@Composable
+private fun EditBookDialog(book: Book, onDismiss: () -> Unit, onSave: (Book) -> Unit) {
+    var title by rememberSaveable { mutableStateOf(book.title) }
+    var author by rememberSaveable { mutableStateOf(book.author) }
+    var publisher by rememberSaveable { mutableStateOf(book.publisher) }
+    var year by rememberSaveable { mutableStateOf(book.year) }
+    var genre by rememberSaveable { mutableStateOf(book.genre) }
+    var language by rememberSaveable { mutableStateOf(book.language) }
+    var totalPages by rememberSaveable { mutableStateOf(book.totalPages.toString()) }
+    val pageCount = totalPages.toIntOrNull()
+    val canSave = title.isNotBlank() && author.isNotBlank() && pageCount != null && pageCount > 0
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Редактировать книгу") },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(420.dp)) {
+                item { EditField("Название", title) { title = it } }
+                item { EditField("Автор", author) { author = it } }
+                item { EditField("Издательство", publisher) { publisher = it } }
+                item { EditField("Год", year, KeyboardType.Number) { year = it.filter(Char::isDigit) } }
+                item { EditField("Жанр", genre) { genre = it } }
+                item { EditField("Язык", language) { language = it } }
+                item { EditField("Количество страниц", totalPages, KeyboardType.Number) { totalPages = it.filter(Char::isDigit) } }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = canSave, onClick = {
+                onSave(book.copy(title = title.trim(), author = author.trim(), publisher = publisher.trim(), year = year.trim(), genre = genre.trim(), language = language.trim(), totalPages = pageCount!!, readPages = book.readPages.coerceAtMost(pageCount)))
+            }) { Text("Сохранить") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
+}
+
+@Composable
+private fun EditField(label: String, value: String, keyboardType: KeyboardType = KeyboardType.Text, onValueChange: (String) -> Unit) {
+    OutlinedTextField(value = value, onValueChange = onValueChange, label = { Text(label) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboardType), modifier = Modifier.fillMaxWidth())
+}
+
+private fun progressValue(book: Book): Float =
+    if (book.totalPages <= 0) 0f else (book.readPages.toFloat() / book.totalPages).coerceIn(0f, 1f)
 
 private fun progressPercent(book: Book): String = "${(progressValue(book) * 100).toInt()}%"
 
