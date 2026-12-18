@@ -1,6 +1,7 @@
 package com.example.book
 
 import android.os.Bundle
+import android.content.Intent
 import androidx.room.Database
 import androidx.room.Dao
 import androidx.room.Entity
@@ -88,10 +89,33 @@ private fun tr(key: String, language: AppLanguage): String = when (language) {
 }
 
 class MainActivity : ComponentActivity() {
+    private var notificationBookTitle by androidx.compose.runtime.mutableStateOf<String?>(null)
+    private var notificationBookAuthor by androidx.compose.runtime.mutableStateOf<String?>(null)
+    private var notificationFocusRating by androidx.compose.runtime.mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { BookApp() }
+        getSharedPreferences("book_settings", MODE_PRIVATE).edit()
+            .putLong("last_opened_at", System.currentTimeMillis()).apply()
+        scheduleReadingReminder(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
+        consumeNotificationIntent(intent)
+        setContent { BookApp(notificationBookTitle, notificationBookAuthor, notificationFocusRating) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeNotificationIntent(intent)
+    }
+
+    private fun consumeNotificationIntent(intent: Intent) {
+        notificationBookTitle = intent.getStringExtra(EXTRA_BOOK_TITLE)
+        notificationBookAuthor = intent.getStringExtra(EXTRA_BOOK_AUTHOR)
+        notificationFocusRating = intent.getBooleanExtra(EXTRA_FOCUS_RATING, false)
     }
 }
 
@@ -191,7 +215,7 @@ private val sampleBooks = listOf(
 )
 
 @Composable
-fun BookApp() {
+fun BookApp(openBookTitle: String? = null, openBookAuthor: String? = null, focusRating: Boolean = false) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("book_settings", android.content.Context.MODE_PRIVATE) }
     val database = remember { Room.databaseBuilder(context, BookDatabase::class.java, "books.db").build() }
@@ -238,7 +262,7 @@ fun BookApp() {
                 }
             ) {
                 when (currentDestination) {
-                    AppDestination.LIBRARY -> LibraryScreen(dao, roomBooks.map(BookEntity::toBook), selectedBooks, deleteRequested) { deleteRequested = false }
+                    AppDestination.LIBRARY -> LibraryScreen(dao, roomBooks.map(BookEntity::toBook), selectedBooks, deleteRequested, openBookTitle, openBookAuthor, focusRating) { deleteRequested = false }
                     AppDestination.EMPTY -> EmptyScreen()
                     AppDestination.SETTINGS -> SettingsScreen(appTheme, appLanguage, { appTheme = it }, { appLanguage = it })
                 }
@@ -249,12 +273,15 @@ fun BookApp() {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: MutableList<String>, deleteRequested: Boolean, onDeleteHandled: () -> Unit) {
+private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: MutableList<String>, deleteRequested: Boolean, openBookTitle: String? = null, openBookAuthor: String? = null, focusRating: Boolean = false, onDeleteHandled: () -> Unit) {
+    val notificationContext = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var selectedStatus by rememberSaveable { mutableStateOf(BookStatus.ALL) }
     var selectedBook by rememberSaveable { mutableStateOf<Book?>(null) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingNotificationBookTitle by rememberSaveable { mutableStateOf(openBookTitle) }
+    var pendingNotificationBookAuthor by rememberSaveable { mutableStateOf(openBookAuthor) }
     val books = remember {
         mutableStateListOf<Book>().apply {
             addAll(savedBooks.sortedBy { it.title.lowercase() })
@@ -265,14 +292,44 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
         books.addAll(savedBooks.sortedBy { it.title.lowercase() })
         selectedBook = selectedBook?.let { current -> books.firstOrNull { it.title == current.title } }
     }
+    LaunchedEffect(pendingNotificationBookTitle, pendingNotificationBookAuthor, savedBooks) {
+        val title = pendingNotificationBookTitle ?: return@LaunchedEffect
+        val target = savedBooks.firstOrNull {
+            it.title == title && (pendingNotificationBookAuthor.isNullOrBlank() || it.author == pendingNotificationBookAuthor)
+        }
+        // Room emits an empty list first while opening the database. Do not
+        // consume the one-shot notification intent until its book is present;
+        // otherwise the click is lost before the expanded details can open.
+        if (target != null) {
+            selectedBook = target
+            pendingNotificationBookTitle = null
+            pendingNotificationBookAuthor = null
+        }
+    }
     val selectionMode = selectedBooks.isNotEmpty()
     LaunchedEffect(deleteRequested) {
         if (deleteRequested) {
             // Consume the one-shot command before changing the list. This
             // prevents the command from firing again after navigation.
             onDeleteHandled()
-            books.removeAll { it.title in selectedBooks }
-            scope.launch { dao.deleteByTitles(selectedBooks.toList()) }
+            // Snapshot the selection before clearing the UI state. The
+            // coroutine may start after selectedBooks.clear(); reading the
+            // mutable list inside it would then submit an empty DELETE query.
+            val titlesToDelete = selectedBooks.toList()
+            // Completion notifications are scoped to a book's current
+            // lifetime in the library. Forget the marker when the book is
+            // deleted, so adding the same title/author again can notify after
+            // it reaches the final page again.
+            val settings = notificationContext.getSharedPreferences("book_settings", android.content.Context.MODE_PRIVATE)
+            val editor = settings.edit()
+            titlesToDelete.forEach { title ->
+                books.firstOrNull { it.title == title }?.let { book ->
+                    editor.remove("completion_notified_${book.title}\u001f${book.author}")
+                }
+            }
+            editor.apply()
+            books.removeAll { it.title in titlesToDelete }
+            scope.launch { dao.deleteByTitles(titlesToDelete) }
             selectedBooks.clear()
         }
     }
@@ -284,8 +341,17 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
             onReadPagesChanged = { readPages ->
                 val index = books.indexOfFirst { it.title == selectedBook!!.title }
                 if (index >= 0) {
-                    books[index] = books[index].copy(readPages = readPages)
+                    val previous = books[index]
+                    books[index] = previous.copy(readPages = readPages)
                     scope.launch { dao.upsert(books[index].toEntity()) }
+                    if (previous.readPages < previous.totalPages && readPages >= previous.totalPages) {
+                        val key = "completion_notified_${previous.title}\u001f${previous.author}"
+                        val settings = notificationContext.getSharedPreferences("book_settings", android.content.Context.MODE_PRIVATE)
+                        if (!settings.getBoolean(key, false)) {
+                            showBookCompletedNotification(notificationContext, previous.title, previous.author)
+                            settings.edit().putBoolean(key, true).apply()
+                        }
+                    }
                     selectedBook = books[index]
                 }
             },
