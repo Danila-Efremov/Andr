@@ -2,6 +2,10 @@ package com.example.book
 
 import android.os.Bundle
 import android.content.Intent
+import android.content.ContentValues
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.MediaStore
 import androidx.room.Database
 import androidx.room.Dao
 import androidx.room.Entity
@@ -10,10 +14,24 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Room
+import androidx.room.migration.Migration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -68,24 +86,42 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.book.ui.theme.BookTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
-private enum class AppTheme { LIGHT, DARK, SYSTEM }
+private enum class AppTheme { LIGHT, DARK }
 private enum class AppLanguage { RUSSIAN, ENGLISH, GERMAN, SYSTEM }
 private val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.RUSSIAN }
 
 private fun tr(key: String, language: AppLanguage): String = when (language) {
-    AppLanguage.ENGLISH -> mapOf("library" to "Library", "empty" to "Statistics", "settings" to "Settings", "myLibrary" to "My library", "subtitle" to "Books you want to return to", "search" to "Search books", "myBooks" to "My books", "theme" to "Theme", "language" to "Language")[key] ?: key
-    AppLanguage.GERMAN -> mapOf("library" to "Bibliothek", "empty" to "Statistik", "settings" to "Einstellungen", "myLibrary" to "Meine Bibliothek", "subtitle" to "Bücher, zu denen man zurückkehren möchte", "search" to "Bücher suchen", "myBooks" to "Meine Bücher", "theme" to "Darstellung", "language" to "Sprache")[key] ?: key
-    else -> mapOf("library" to "Библиотека", "empty" to "Статистика", "settings" to "Настройки", "myLibrary" to "Моя библиотека", "subtitle" to "Книги, к которым хочется возвращаться", "search" to "Поиск книг", "myBooks" to "Мои книги", "theme" to "Тема", "language" to "Язык")[key] ?: key
+    AppLanguage.ENGLISH -> mapOf("library" to "Library", "empty" to "Statistics", "settings" to "Settings", "myLibrary" to "My library", "subtitle" to "Books you want to return to", "search" to "Search books", "myBooks" to "My books", "theme" to "Theme", "language" to "Language", "delete" to "Delete", "selected" to "Selected", "addBook" to "Add book", "title" to "Title", "author" to "Author", "pages" to "Number of pages", "add" to "Add", "cancel" to "Cancel", "cover" to "Cover photo", "choosePhoto" to "Choose photo", "takePhoto" to "Take photo", "removePhoto" to "Remove photo", "changeCover" to "Change cover", "photoHint" to "Choose a photo or take a picture.", "photoExists" to "A photo is already set.", "readingProgress" to "Reading progress", "tapProgress" to "Tap the bar to change progress", "pagesOf" to "pages", "aboutBook" to "About the book", "publisher" to "Publisher", "year" to "Year", "genre" to "Genre", "bookLanguage" to "Language", "personalRating" to "Personal rating", "notes" to "Notes", "noNotes" to "No notes", "readPages" to "Pages read", "save" to "Save", "editBook" to "Edit book", "nothing" to "Nothing here yet", "notFound" to "No books found", "tryAgain" to "Try changing the query or filter", "all" to "All", "reading" to "Reading", "planned" to "Planned", "finished" to "Finished", "liked" to "Liked", "neutral" to "50/50", "disliked" to "Disliked", "systemLanguage" to "System language", "statusAll" to "All", "statusReading" to "Reading", "statusPlanned" to "Planned", "statusFinished" to "Finished", "ratingLiked" to "Liked", "ratingNeutral" to "50/50", "ratingDisliked" to "Disliked", "emptyLibrary" to "Nothing here yet", "notFoundHint" to "Try changing the query or filter", "pagesProgress" to "Pages %s of %s")[key] ?: key
+    AppLanguage.GERMAN -> mapOf("library" to "Bibliothek", "empty" to "Statistik", "settings" to "Einstellungen", "myLibrary" to "Meine Bibliothek", "subtitle" to "Bücher, zu denen man zurückkehren möchte", "search" to "Bücher suchen", "myBooks" to "Meine Bücher", "theme" to "Darstellung", "language" to "Sprache", "delete" to "Löschen", "selected" to "Ausgewählt", "addBook" to "Buch hinzufügen", "title" to "Titel", "author" to "Autor", "pages" to "Seitenzahl", "add" to "Hinzufügen", "cancel" to "Abbrechen", "cover" to "Titelbild", "choosePhoto" to "Foto auswählen", "takePhoto" to "Foto aufnehmen", "removePhoto" to "Titelbild entfernen", "changeCover" to "Titelbild ändern", "photoHint" to "Foto auswählen oder aufnehmen.", "photoExists" to "Ein Foto ist bereits festgelegt.", "readingProgress" to "Lesefortschritt", "tapProgress" to "Tippen, um den Fortschritt zu ändern", "pagesOf" to "Seiten", "aboutBook" to "Über das Buch", "publisher" to "Verlag", "year" to "Jahr", "genre" to "Genre", "bookLanguage" to "Sprache", "personalRating" to "Persönliche Bewertung", "notes" to "Notizen", "noNotes" to "Keine Notizen", "readPages" to "Gelesene Seiten", "save" to "Speichern", "editBook" to "Buch bearbeiten", "nothing" to "Noch nichts hier", "notFound" to "Keine Bücher gefunden", "tryAgain" to "Suchbegriff oder Filter ändern", "all" to "Alle", "reading" to "Lese ich", "planned" to "Geplant", "finished" to "Gelesen", "liked" to "Gefällt mir", "neutral" to "50/50", "disliked" to "Gefällt mir nicht", "systemLanguage" to "Systemsprache", "statusAll" to "Alle", "statusReading" to "Lese ich", "statusPlanned" to "Geplant", "statusFinished" to "Gelesen", "ratingLiked" to "Gefällt mir", "ratingNeutral" to "50/50", "ratingDisliked" to "Gefällt mir nicht", "emptyLibrary" to "Noch nichts hier", "notFoundHint" to "Suchbegriff oder Filter ändern", "pagesProgress" to "Seiten %s von %s")[key] ?: key
+    else -> mapOf("library" to "Библиотека", "empty" to "Статистика", "settings" to "Настройки", "myLibrary" to "Моя библиотека", "subtitle" to "Книги, к которым хочется возвращаться", "search" to "Поиск книг", "myBooks" to "Мои книги", "theme" to "Тема", "language" to "Язык", "delete" to "Удалить", "selected" to "Выбрано", "addBook" to "Добавить книгу", "title" to "Название", "author" to "Автор", "pages" to "Количество страниц", "add" to "Добавить", "cancel" to "Отмена", "cover" to "Фото обложки", "choosePhoto" to "Выбрать фото", "takePhoto" to "Снять фото", "removePhoto" to "Удалить фото", "changeCover" to "Изменить обложку", "photoHint" to "Выберите фотографию или сделайте снимок.", "photoExists" to "Фото уже установлено.", "readingProgress" to "Прогресс чтения", "tapProgress" to "Нажмите на полоску, чтобы изменить прогресс", "pagesOf" to "страниц", "aboutBook" to "О книге", "publisher" to "Издательство", "year" to "Год", "genre" to "Жанр", "bookLanguage" to "Язык", "personalRating" to "Личная оценка", "notes" to "Заметки", "noNotes" to "Нет заметок", "readPages" to "Прочитано страниц", "save" to "Сохранить", "editBook" to "Редактировать книгу", "nothing" to "Здесь пока ничего нет", "notFound" to "Книги не найдены", "tryAgain" to "Попробуйте изменить запрос или фильтр", "all" to "Все", "reading" to "Читаю", "planned" to "В планах", "finished" to "Прочитано", "liked" to "Понравилось", "neutral" to "50/50", "disliked" to "Не понравилось", "systemLanguage" to "Язык системы", "statusAll" to "Все", "statusReading" to "Читаю", "statusPlanned" to "В планах", "statusFinished" to "Прочитано", "ratingLiked" to "Понравилось", "ratingNeutral" to "50/50", "ratingDisliked" to "Не понравилось", "emptyLibrary" to "Здесь пока ничего нет", "notFoundHint" to "Попробуйте изменить запрос или фильтр", "pagesProgress" to "Страницы %s из %s")[key] ?: key
+}
+
+private fun effectiveLanguage(language: AppLanguage): AppLanguage = if (language != AppLanguage.SYSTEM) language else when (Locale.getDefault().language) {
+    "en" -> AppLanguage.ENGLISH
+    "de" -> AppLanguage.GERMAN
+    else -> AppLanguage.RUSSIAN
+}
+
+private fun bookLanguage(language: AppLanguage): String = when (effectiveLanguage(language)) {
+    AppLanguage.ENGLISH -> "English"
+    AppLanguage.GERMAN -> "Deutsch"
+    else -> "Русский"
 }
 
 class MainActivity : ComponentActivity() {
@@ -113,9 +149,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun consumeNotificationIntent(intent: Intent) {
-        notificationBookTitle = intent.getStringExtra(EXTRA_BOOK_TITLE)
-        notificationBookAuthor = intent.getStringExtra(EXTRA_BOOK_AUTHOR)
-        notificationFocusRating = intent.getBooleanExtra(EXTRA_FOCUS_RATING, false)
+        val title = intent.getStringExtra(EXTRA_BOOK_TITLE)
+        notificationBookTitle = title?.takeIf { it.isNotBlank() }
+        notificationBookAuthor = intent.getStringExtra(EXTRA_BOOK_AUTHOR)?.takeIf { it.isNotBlank() }
+        notificationFocusRating = intent.getBooleanExtra(EXTRA_FOCUS_RATING, false) && !title.isNullOrBlank()
     }
 }
 
@@ -125,12 +162,12 @@ private enum class AppDestination(val icon: Int) {
     SETTINGS(R.drawable.ic_settings)
 }
 
-private enum class BookStatus(val label: String) {
-    ALL("Все"), READING("Читаю"), PLANNED("В планах"), FINISHED("Прочитано")
+private enum class BookStatus(val key: String) {
+    ALL("statusAll"), READING("statusReading"), PLANNED("statusPlanned"), FINISHED("statusFinished")
 }
 
-private enum class PersonalRating(val label: String) {
-    LIKED("Понравилось"), NEUTRAL("50/50"), DISLIKED("Не понравилось")
+private enum class PersonalRating(val key: String) {
+    LIKED("ratingLiked"), NEUTRAL("ratingNeutral"), DISLIKED("ratingDisliked")
 }
 
 private data class Book(
@@ -143,7 +180,8 @@ private data class Book(
     val totalPages: Int,
     val readPages: Int,
     val rating: PersonalRating? = null,
-    val notes: String = ""
+    val notes: String = "",
+    val coverUri: String = ""
 ) {
     val status: BookStatus
         get() = when {
@@ -151,12 +189,14 @@ private data class Book(
             readPages > 0 -> BookStatus.READING
             else -> BookStatus.PLANNED
         }
-    val progress: String get() = "Страницы $readPages из $totalPages"
+    fun progress(language: AppLanguage): String = tr("pagesProgress", language)
+        .replaceFirst("%s", readPages.toString())
+        .replaceFirst("%s", totalPages.toString())
 }
 
-@Entity(tableName = "books")
+@Entity(tableName = "books", primaryKeys = ["title", "author"])
 data class BookEntity(
-    @androidx.room.PrimaryKey val title: String,
+    val title: String,
     val author: String,
     val publisher: String = "",
     val year: String = "",
@@ -165,7 +205,8 @@ data class BookEntity(
     val totalPages: Int,
     val readPages: Int,
     val rating: String? = null,
-    val notes: String = ""
+    val notes: String = "",
+    val coverUri: String = ""
 )
 
 @Dao
@@ -179,17 +220,26 @@ interface BookDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(books: List<BookEntity>)
 
-    @Query("DELETE FROM books WHERE title IN (:titles)")
-    suspend fun deleteByTitles(titles: List<String>)
+    @Query("DELETE FROM books WHERE title = :title AND author = :author")
+    suspend fun deleteByKey(title: String, author: String)
 }
 
-@Database(entities = [BookEntity::class], version = 1, exportSchema = false)
+@Database(entities = [BookEntity::class], version = 3, exportSchema = false)
 abstract class BookDatabase : RoomDatabase() {
     abstract fun bookDao(): BookDao
 }
 
-private fun Book.toEntity() = BookEntity(title, author, publisher, year, genre, language, totalPages, readPages, rating?.name, notes)
-private fun BookEntity.toBook() = Book(title, author, publisher, year, genre, language, totalPages, readPages, rating?.let { runCatching { PersonalRating.valueOf(it) }.getOrNull() }, notes)
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS books_new (title TEXT NOT NULL, author TEXT NOT NULL, publisher TEXT NOT NULL, year TEXT NOT NULL, genre TEXT NOT NULL, language TEXT NOT NULL, totalPages INTEGER NOT NULL, readPages INTEGER NOT NULL, rating TEXT, notes TEXT NOT NULL, coverUri TEXT NOT NULL, PRIMARY KEY(title, author))")
+        db.execSQL("INSERT OR REPLACE INTO books_new SELECT title, author, publisher, year, genre, language, totalPages, readPages, rating, notes, coverUri FROM books")
+        db.execSQL("DROP TABLE books")
+        db.execSQL("ALTER TABLE books_new RENAME TO books")
+    }
+}
+
+private fun Book.toEntity() = BookEntity(title, author, publisher, year, genre, language, totalPages, readPages, rating?.name, notes, coverUri)
+private fun BookEntity.toBook() = Book(title, author, publisher, year, genre, language, totalPages, readPages, rating?.let { runCatching { PersonalRating.valueOf(it) }.getOrNull() }, notes, coverUri)
 
 private fun Book.encode(): String = listOf(title, author, publisher, year, genre, language, totalPages.toString(), readPages.toString(), rating?.name.orEmpty(), notes).joinToString("\u001f")
 private fun decodeBook(value: String): Book? {
@@ -206,36 +256,55 @@ private fun decodeBook(value: String): Book? {
     }
 }
 
-private val sampleBooks = listOf(
-    Book("Мастер и Маргарита", "Михаил Булгаков", totalPages = 480, readPages = 202),
-    Book("Атомные привычки", "Джеймс Клир", totalPages = 320, readPages = 320),
-    Book("Властелин колец", "Дж. Р. Р. Толкин", totalPages = 1000, readPages = 0),
-    Book("Три товарища", "Эрих Мария Ремарк", totalPages = 350, readPages = 63),
-    Book("Дюна", "Фрэнк Герберт", totalPages = 540, readPages = 0)
-)
-
 @Composable
 fun BookApp(openBookTitle: String? = null, openBookAuthor: String? = null, focusRating: Boolean = false) {
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("book_settings", android.content.Context.MODE_PRIVATE) }
-    val database = remember { Room.databaseBuilder(context, BookDatabase::class.java, "books.db").build() }
+    val database = remember {
+        Room.databaseBuilder(context, BookDatabase::class.java, "books.db")
+            .addMigrations(MIGRATION_2_3)
+            .build()
+    }
     val dao = remember { database.bookDao() }
     val roomBooks by dao.observeAll().collectAsStateWithLifecycle(emptyList())
+    var pendingNotificationTitle by remember { mutableStateOf(openBookTitle) }
+    var pendingNotificationAuthor by remember { mutableStateOf(openBookAuthor) }
+    var pendingNotificationFocus by remember { mutableStateOf(focusRating) }
+    LaunchedEffect(openBookTitle, openBookAuthor, focusRating) {
+        pendingNotificationTitle = openBookTitle
+        pendingNotificationAuthor = openBookAuthor
+        pendingNotificationFocus = focusRating
+    }
     LaunchedEffect(Unit) {
         if (!preferences.getBoolean("room_seeded", false)) {
-            val legacyBooks = preferences.getStringSet("books", emptySet()).orEmpty().mapNotNull(::decodeBook)
-            dao.upsertAll(if (legacyBooks.isNotEmpty()) legacyBooks.map(Book::toEntity) else sampleBooks.map(Book::toEntity))
+                val legacyBooks = preferences.getStringSet("books", emptySet()).orEmpty().mapNotNull(::decodeBook)
+            if (legacyBooks.isNotEmpty()) {
+                dao.upsertAll(legacyBooks.distinctBy { it.title to it.author }.map(Book::toEntity))
+            }
             preferences.edit().putBoolean("room_seeded", true).apply()
         }
     }
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.LIBRARY) }
-    var appTheme by remember { mutableStateOf(preferences.getString("theme", AppTheme.SYSTEM.name)!!.let(AppTheme::valueOf)) }
+    LaunchedEffect(pendingNotificationTitle) { if (!pendingNotificationTitle.isNullOrBlank()) currentDestination = AppDestination.LIBRARY }
+    // On the first launch, take a one-time snapshot of the device theme. After
+    // that the app stores only LIGHT or DARK and no longer exposes a system
+    // option in Settings.
+    val systemDarkTheme = androidx.compose.foundation.isSystemInDarkTheme()
+    var appTheme by remember {
+        mutableStateOf(
+            preferences.getString("theme", null)?.let { value ->
+                runCatching { AppTheme.valueOf(value) }.getOrNull()
+            } ?: if (systemDarkTheme) AppTheme.DARK else AppTheme.LIGHT
+        )
+    }
     var appLanguage by remember { mutableStateOf(preferences.getString("language", AppLanguage.RUSSIAN.name)!!.let(AppLanguage::valueOf)) }
+    // Hoisted so changing tabs does not lose the expanded detail screen.
+    var expandedBookKey by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedBooks = remember { mutableStateListOf<String>() }
     var deleteRequested by remember { mutableStateOf(false) }
     LaunchedEffect(appTheme) { preferences.edit().putString("theme", appTheme.name).apply() }
     LaunchedEffect(appLanguage) { preferences.edit().putString("language", appLanguage.name).apply() }
-    val darkTheme = when (appTheme) { AppTheme.LIGHT -> false; AppTheme.DARK -> true; AppTheme.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme() }
+    val darkTheme = appTheme == AppTheme.DARK
 
     BookTheme(darkTheme = darkTheme) {
         CompositionLocalProvider(LocalAppLanguage provides appLanguage) {
@@ -243,8 +312,8 @@ fun BookApp(openBookTitle: String? = null, openBookAuthor: String? = null, focus
                 navigationSuiteItems = {
                     if (selectedBooks.isNotEmpty()) {
                         item(
-                            icon = { Icon(painterResource(R.drawable.ic_delete), "Удалить", modifier = Modifier.size(24.dp)) },
-                            label = { Text("Удалить") },
+                            icon = { Icon(painterResource(R.drawable.ic_delete), tr("delete", appLanguage), modifier = Modifier.size(24.dp)) },
+                            label = { Text(tr("delete", appLanguage)) },
                             selected = false,
                             onClick = { deleteRequested = true }
                         )
@@ -255,14 +324,27 @@ fun BookApp(openBookTitle: String? = null, openBookAuthor: String? = null, focus
                                 icon = { Icon(painterResource(destination.icon), label, modifier = Modifier.size(24.dp)) },
                                 label = { Text(label) },
                                 selected = destination == currentDestination,
-                                onClick = { currentDestination = destination }
+                                 onClick = { currentDestination = destination }
                             )
                         }
                     }
                 }
             ) {
                 when (currentDestination) {
-                    AppDestination.LIBRARY -> LibraryScreen(dao, roomBooks.map(BookEntity::toBook), selectedBooks, deleteRequested, openBookTitle, openBookAuthor, focusRating) { deleteRequested = false }
+                    AppDestination.LIBRARY -> LibraryScreen(
+                        dao = dao,
+                        savedBooks = roomBooks.map(BookEntity::toBook),
+                        selectedBooks = selectedBooks,
+                        deleteRequested = deleteRequested,
+                        openBookTitle = pendingNotificationTitle,
+                        openBookAuthor = pendingNotificationAuthor,
+                        focusRating = pendingNotificationFocus,
+                        expandedBookKey = expandedBookKey,
+                        onExpandedBookKeyChange = { expandedBookKey = it },
+                        onDeleteHandled = { deleteRequested = false },
+                        isActive = currentDestination == AppDestination.LIBRARY,
+                        onNotificationHandled = { pendingNotificationTitle = null; pendingNotificationAuthor = null; pendingNotificationFocus = false }
+                    )
                     AppDestination.EMPTY -> EmptyScreen()
                     AppDestination.SETTINGS -> SettingsScreen(appTheme, appLanguage, { appTheme = it }, { appLanguage = it })
                 }
@@ -273,15 +355,23 @@ fun BookApp(openBookTitle: String? = null, openBookAuthor: String? = null, focus
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: MutableList<String>, deleteRequested: Boolean, openBookTitle: String? = null, openBookAuthor: String? = null, focusRating: Boolean = false, onDeleteHandled: () -> Unit) {
+private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: MutableList<String>, deleteRequested: Boolean, openBookTitle: String? = null, openBookAuthor: String? = null, focusRating: Boolean = false, expandedBookKey: String? = null, onExpandedBookKeyChange: (String?) -> Unit, onDeleteHandled: () -> Unit, isActive: Boolean = true, onNotificationHandled: () -> Unit = {}) {
     val notificationContext = LocalContext.current
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var selectedStatus by rememberSaveable { mutableStateOf(BookStatus.ALL) }
-    var selectedBook by rememberSaveable { mutableStateOf<Book?>(null) }
+    var selectedBook by remember { mutableStateOf<Book?>(null) }
+    var animateDetailsTransition by remember { mutableStateOf(true) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var pendingNotificationBookTitle by rememberSaveable { mutableStateOf(openBookTitle) }
     var pendingNotificationBookAuthor by rememberSaveable { mutableStateOf(openBookAuthor) }
+    LaunchedEffect(openBookTitle, openBookAuthor) {
+        if (!openBookTitle.isNullOrBlank()) {
+            pendingNotificationBookTitle = openBookTitle
+            pendingNotificationBookAuthor = openBookAuthor
+        }
+    }
+    val language = LocalAppLanguage.current
     val books = remember {
         mutableStateListOf<Book>().apply {
             addAll(savedBooks.sortedBy { it.title.lowercase() })
@@ -290,7 +380,10 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
     LaunchedEffect(savedBooks) {
         books.clear()
         books.addAll(savedBooks.sortedBy { it.title.lowercase() })
-        selectedBook = selectedBook?.let { current -> books.firstOrNull { it.title == current.title } }
+        if (expandedBookKey != null) {
+            selectedBook = books.firstOrNull { "${it.title}\u001f${it.author}" == expandedBookKey }
+            animateDetailsTransition = false
+        }
     }
     LaunchedEffect(pendingNotificationBookTitle, pendingNotificationBookAuthor, savedBooks) {
         val title = pendingNotificationBookTitle ?: return@LaunchedEffect
@@ -302,10 +395,15 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
         // otherwise the click is lost before the expanded details can open.
         if (target != null) {
             selectedBook = target
+            animateDetailsTransition = true
+            onExpandedBookKeyChange("${target.title}\u001f${target.author}")
             pendingNotificationBookTitle = null
             pendingNotificationBookAuthor = null
+            onNotificationHandled()
         }
     }
+    // Keep the expanded book identity while the user visits another tab. When
+    // the library is shown again, the saved key below restores its details.
     val selectionMode = selectedBooks.isNotEmpty()
     LaunchedEffect(deleteRequested) {
         if (deleteRequested) {
@@ -315,31 +413,38 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
             // Snapshot the selection before clearing the UI state. The
             // coroutine may start after selectedBooks.clear(); reading the
             // mutable list inside it would then submit an empty DELETE query.
-            val titlesToDelete = selectedBooks.toList()
+            val booksToDelete = selectedBooks.toList().mapNotNull { key ->
+                books.firstOrNull { "${it.title}\u001f${it.author}" == key }
+            }
             // Completion notifications are scoped to a book's current
             // lifetime in the library. Forget the marker when the book is
             // deleted, so adding the same title/author again can notify after
             // it reaches the final page again.
             val settings = notificationContext.getSharedPreferences("book_settings", android.content.Context.MODE_PRIVATE)
             val editor = settings.edit()
-            titlesToDelete.forEach { title ->
-                books.firstOrNull { it.title == title }?.let { book ->
-                    editor.remove("completion_notified_${book.title}\u001f${book.author}")
-                }
+            booksToDelete.forEach { book ->
+                editor.remove("completion_notified_${book.title}\u001f${book.author}")
             }
             editor.apply()
-            books.removeAll { it.title in titlesToDelete }
-            scope.launch { dao.deleteByTitles(titlesToDelete) }
+            books.removeAll { book -> booksToDelete.any { it.title == book.title && it.author == book.author } }
+            scope.launch { booksToDelete.forEach { dao.deleteByKey(it.title, it.author) } }
             selectedBooks.clear()
         }
     }
 
-    if (selectedBook != null) {
+    AnimatedVisibility(
+        visible = selectedBook != null,
+        enter = if (animateDetailsTransition) slideInHorizontally { it } + fadeIn() + scaleIn(initialScale = 0.96f) else androidx.compose.animation.EnterTransition.None,
+        exit = if (animateDetailsTransition) slideOutHorizontally { it } + fadeOut() + scaleOut(targetScale = 0.96f) else androidx.compose.animation.ExitTransition.None,
+        label = "book-details-enter-exit"
+    ) {
+        val bookState = selectedBook
+        if (bookState != null) {
         BookDetailsScreen(
-            book = selectedBook!!,
-            onBack = { selectedBook = null },
+            book = bookState,
+            onBack = { animateDetailsTransition = true; selectedBook = null; onExpandedBookKeyChange(null) },
             onReadPagesChanged = { readPages ->
-                val index = books.indexOfFirst { it.title == selectedBook!!.title }
+                val index = books.indexOfFirst { it.title == bookState.title && it.author == bookState.author }
                 if (index >= 0) {
                     val previous = books[index]
                     books[index] = previous.copy(readPages = readPages)
@@ -353,20 +458,32 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
                         }
                     }
                     selectedBook = books[index]
+                    onExpandedBookKeyChange("${books[index].title}\u001f${books[index].author}")
                 }
             },
             onBookChanged = { updatedBook ->
-                val index = books.indexOfFirst { it.title == selectedBook!!.title }
+                val index = books.indexOfFirst { it.title == bookState.title && it.author == bookState.author }
                 if (index >= 0) {
+                    val identityChanged = bookState.title != updatedBook.title || bookState.author != updatedBook.author
                     books[index] = updatedBook
-                    scope.launch { dao.upsert(updatedBook.toEntity()) }
+                    scope.launch {
+                        if (identityChanged) dao.deleteByKey(bookState.title, bookState.author)
+                        dao.upsert(updatedBook.toEntity())
+                    }
                     selectedBook = updatedBook
+                    onExpandedBookKeyChange("${updatedBook.title}\u001f${updatedBook.author}")
                 }
             }
         )
-        return
+        }
     }
 
+    AnimatedVisibility(
+        visible = selectedBook == null,
+        enter = if (animateDetailsTransition) slideInHorizontally { -it / 3 } + fadeIn() + scaleIn(initialScale = 0.98f) else androidx.compose.animation.EnterTransition.None,
+        exit = if (animateDetailsTransition) slideOutHorizontally { -it / 3 } + fadeOut() + scaleOut(targetScale = 0.98f) else androidx.compose.animation.ExitTransition.None,
+        label = "library-enter-exit"
+    ) {
     val filteredBooks = books.filter { book ->
         (selectedStatus == BookStatus.ALL || book.status == selectedStatus) &&
             (query.isBlank() || book.title.contains(query, true) || book.author.contains(query, true))
@@ -385,7 +502,7 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
             if (selectionMode) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     TextButton(onClick = { selectedBooks.clear() }) { Text("×", fontSize = 32.sp) }
-                    Text("Выбрано ${selectedBooks.size}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text("${tr("selected", language)} ${selectedBooks.size}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 }
             } else {
                 Text(tr("myLibrary", language), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -409,7 +526,7 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
                 BookStatus.entries.forEach { status ->
                     FilterChip(
                         onClick = { selectedStatus = status },
-                        label = { Text(status.label) },
+                        label = { Text(tr(status.key, language)) },
                         selected = selectedStatus == status,
                         modifier = Modifier.weight(1f)
                     )
@@ -424,16 +541,21 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(filteredBooks) { book ->
+                    val bookKey = "${book.title}\u001f${book.author}"
                     BookCard(
                         book = book,
-                        selected = book.title in selectedBooks,
+                        selected = bookKey in selectedBooks,
                         onClick = {
                             if (selectionMode) {
-                                if (book.title in selectedBooks) selectedBooks.remove(book.title) else selectedBooks.add(book.title)
-                            } else selectedBook = book
+                                if (bookKey in selectedBooks) selectedBooks.remove(bookKey) else selectedBooks.add(bookKey)
+                            } else {
+                                animateDetailsTransition = true
+                                selectedBook = book
+                                onExpandedBookKeyChange("${book.title}\u001f${book.author}")
+                            }
                         },
                     onLongClick = {
-                        if (book.title !in selectedBooks) selectedBooks.add(book.title)
+                        if (bookKey !in selectedBooks) selectedBooks.add(bookKey)
                     }
                     )
                 }
@@ -441,14 +563,16 @@ private fun LibraryScreen(dao: BookDao, savedBooks: List<Book>, selectedBooks: M
             }
         }
     }
+    }
 
     if (showAddDialog) {
         AddBookDialog(
             onDismiss = { showAddDialog = false },
             onAdd = { title, author, totalPages ->
-                books.add(Book(title, author, totalPages = totalPages, readPages = 0))
+                val newBook = Book(title, author, language = bookLanguage(language), totalPages = totalPages, readPages = 0)
+                books.add(newBook)
                 books.sortBy { it.title.lowercase() }
-                scope.launch { dao.upsert(books.first { it.title == title }.toEntity()) }
+                scope.launch { dao.upsert(newBook.toEntity()) }
                 selectedStatus = BookStatus.ALL
                 query = ""
                 showAddDialog = false
@@ -464,10 +588,11 @@ private fun AddBookDialog(onDismiss: () -> Unit, onAdd: (String, String, Int) ->
     var totalPagesText by rememberSaveable { mutableStateOf("") }
     val totalPages = totalPagesText.toIntOrNull()
     val canAdd = title.trim().isNotEmpty() && author.trim().isNotEmpty() && totalPages != null && totalPages > 0
+    val language = LocalAppLanguage.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Добавить книгу") },
+        title = { Text(tr("addBook", language)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -476,7 +601,7 @@ private fun AddBookDialog(onDismiss: () -> Unit, onAdd: (String, String, Int) ->
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                 modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Название") }
+                    label = { Text(tr("title", language)) }
                 )
                 OutlinedTextField(
                     value = author,
@@ -484,7 +609,7 @@ private fun AddBookDialog(onDismiss: () -> Unit, onAdd: (String, String, Int) ->
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Автор") }
+                    label = { Text(tr("author", language)) }
                 )
                 OutlinedTextField(
                     value = totalPagesText,
@@ -492,21 +617,22 @@ private fun AddBookDialog(onDismiss: () -> Unit, onAdd: (String, String, Int) ->
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Количество страниц") }
+                    label = { Text(tr("pages", language)) }
                 )
             }
         },
         confirmButton = {
             TextButton(enabled = canAdd, onClick = { onAdd(title.trim(), author.trim(), totalPages!!) }) {
-                Text("Добавить")
+                Text(tr("add", language))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("cancel", language)) } }
     )
 }
 
 @Composable
 private fun BookCard(book: Book, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val language = LocalAppLanguage.current
     Surface(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).combinedClickable(onClick = onClick, onLongClick = onLongClick),
         // Selected cards use only a contrasting surface, matching the reference
@@ -523,14 +649,16 @@ private fun BookCard(book: Book, selected: Boolean, onClick: () -> Unit, onLongC
                 Modifier.size(width = 54.dp, height = 76.dp).clip(RoundedCornerShape(8.dp))
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
-            ) { Text("📖", fontSize = 24.sp) }
+            ) {
+                CoverImage(book.coverUri, Modifier.fillMaxSize(), 24.sp)
+            }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(book.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
                 Text(book.author, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
-                Text(book.progress, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                Text(book.progress(language), fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
             }
             Text("›", fontSize = 30.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -538,10 +666,94 @@ private fun BookCard(book: Book, selected: Boolean, onClick: () -> Unit, onLongC
 }
 
 @Composable
+private fun CoverImage(uri: String, modifier: Modifier, fallbackSize: androidx.compose.ui.unit.TextUnit) {
+    val context = LocalContext.current
+    val bitmap by produceState<android.graphics.Bitmap?>(null, uri) {
+        value = if (uri.isBlank()) null else withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.openInputStream(Uri.parse(uri))?.use(BitmapFactory::decodeStream) }.getOrNull()
+        }
+    }
+    if (bitmap != null) {
+        Image(bitmap!!.asImageBitmap(), tr("cover", LocalAppLanguage.current), modifier, contentScale = ContentScale.Crop)
+    } else {
+        Box(modifier, contentAlignment = Alignment.Center) { Text("📖", fontSize = fallbackSize) }
+    }
+}
+
+@Composable
+private fun CoverPhotoButton(currentUri: String, modifier: Modifier = Modifier, onChanged: (String) -> Unit) {
+    val context = LocalContext.current
+    var menuVisible by remember { mutableStateOf(false) }
+    var pendingUri by remember { mutableStateOf<Uri?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let {
+            // Keep the Photo Picker grant after the activity/process is recreated.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    it,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            onChanged(it.toString())
+        }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        if (success) pendingUri?.let { onChanged(it.toString()) }
+    }
+    IconButton(
+        onClick = { menuVisible = true },
+        modifier = modifier.padding(8.dp)
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_camera),
+            contentDescription = tr("changeCover", LocalAppLanguage.current),
+            modifier = Modifier.size(24.dp),
+            tint = MaterialTheme.colorScheme.onPrimaryContainer
+        )
+    }
+    if (menuVisible) {
+        AlertDialog(
+            onDismissRequest = { menuVisible = false },
+            title = { Text(tr("cover", LocalAppLanguage.current)) },
+            text = { Text(if (currentUri.isBlank()) tr("photoHint", LocalAppLanguage.current) else tr("photoExists", LocalAppLanguage.current)) },
+            confirmButton = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    TextButton(onClick = {
+                        menuVisible = false
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }) { Text(tr("choosePhoto", LocalAppLanguage.current)) }
+                    TextButton(onClick = {
+                        menuVisible = false
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, "book_cover_${System.currentTimeMillis()}.jpg")
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        }
+                        pendingUri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        pendingUri?.let(camera::launch)
+                    }) { Text(tr("takePhoto", LocalAppLanguage.current)) }
+                    if (currentUri.isNotBlank()) {
+                        TextButton(onClick = { menuVisible = false; onChanged("") }) { Text(tr("removePhoto", LocalAppLanguage.current)) }
+                    }
+                    TextButton(onClick = { menuVisible = false }) { Text(tr("cancel", LocalAppLanguage.current)) }
+                }
+            }
+        )
+    }
+}
+
+@Composable
 private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged: (Int) -> Unit, onBookChanged: (Book) -> Unit) {
-    var readPages by rememberSaveable(book.title) { mutableStateOf(book.readPages) }
-    var rating by rememberSaveable(book.title) { mutableStateOf(book.rating) }
-    var notes by rememberSaveable(book.title) { mutableStateOf(book.notes) }
+    val language = LocalAppLanguage.current
+    // The title alone is not unique: two books may have the same title but
+    // different authors. Use the complete identity so state and cover edits
+    // never leak from one book details screen into another.
+    val bookKey = "${book.title}\u001f${book.author}"
+    var readPages by rememberSaveable(bookKey) { mutableStateOf(book.readPages) }
+    var rating by rememberSaveable(bookKey) { mutableStateOf(book.rating) }
+    var notes by rememberSaveable(bookKey) { mutableStateOf(book.notes) }
     var showPageWheel by rememberSaveable { mutableStateOf(false) }
     var showEditDialog by rememberSaveable { mutableStateOf(false) }
     Scaffold { padding ->
@@ -580,7 +792,10 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged
                             .clip(RoundedCornerShape(24.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
-                    ) { Text("📖", fontSize = 72.sp) }
+                    ) {
+                        CoverImage(book.coverUri, Modifier.fillMaxSize(), 72.sp)
+                        CoverPhotoButton(book.coverUri, Modifier.align(Alignment.TopEnd)) { uri -> onBookChanged(book.copy(coverUri = uri, readPages = readPages, rating = rating, notes = notes)) }
+                    }
                     Spacer(Modifier.height(22.dp))
                     Text(book.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(4.dp))
@@ -591,14 +806,14 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(
-                            book.status.label,
+                            tr(book.status.key, language),
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                     Spacer(Modifier.height(26.dp))
-                    Text("Прогресс чтения", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(tr("readingProgress", language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(10.dp))
                     Column(
                         modifier = Modifier.fillMaxWidth().clickable { showPageWheel = true }
@@ -609,25 +824,25 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Нажмите на полоску, чтобы изменить прогресс",
+                            tr("tapProgress", language),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("$readPages из ${book.totalPages} страниц", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$readPages ${tr("pagesOf", language)} ${book.totalPages}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(progressPercent(book.copy(readPages = readPages)), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(28.dp))
-                    Text("О книге", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(tr("aboutBook", language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    Text("Издательство: ${book.publisher.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Год: ${book.year.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Жанр: ${book.genre.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Язык: ${book.language.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${tr("publisher", language)}: ${book.publisher.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${tr("year", language)}: ${book.year.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${tr("genre", language)}: ${book.genre.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${tr("bookLanguage", language)}: ${book.language.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                      Spacer(Modifier.height(14.dp))
-                     Text("Личная оценка", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                      Text(tr("personalRating", language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                      Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
                          PersonalRating.entries.forEach { option ->
                              FilterChip(
@@ -636,19 +851,19 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged
                                      rating = option
                                      onBookChanged(book.copy(readPages = readPages, rating = option, notes = notes))
                                  },
-                                 label = { Text(option.label) }
+                                  label = { Text(tr(option.key, language)) }
                              )
                          }
                      }
                      Spacer(Modifier.height(14.dp))
-                     Text("Заметки", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                      Text(tr("notes", language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                      OutlinedTextField(
                          value = notes,
                          onValueChange = {
                              notes = it
                              onBookChanged(book.copy(readPages = readPages, rating = rating, notes = it))
                          },
-                         placeholder = { Text("Нет заметок") },
+                          placeholder = { Text(tr("noNotes", language)) },
                          minLines = 3,
                          modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
                      )
@@ -695,6 +910,7 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged
 
 @Composable
 private fun PageWheelPicker(currentPage: Int, totalPages: Int, onPageChanged: (Int) -> Unit) {
+    val language = LocalAppLanguage.current
     val state = rememberLazyListState(initialFirstVisibleItemIndex = currentPage.coerceIn(0, totalPages))
     val pageRange = 0..totalPages
 
@@ -704,7 +920,7 @@ private fun PageWheelPicker(currentPage: Int, totalPages: Int, onPageChanged: (I
     }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Text("Прочитано страниц", fontWeight = FontWeight.SemiBold)
+        Text(tr("readPages", language), fontWeight = FontWeight.SemiBold)
         Box(
             modifier = Modifier.fillMaxWidth().height(168.dp),
             contentAlignment = Alignment.Center
@@ -736,41 +952,42 @@ private fun PageWheelPicker(currentPage: Int, totalPages: Int, onPageChanged: (I
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
             )
         }
-        Text("из $totalPages страниц", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("${tr("pagesOf", language)} $totalPages", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun EditBookDialog(book: Book, onDismiss: () -> Unit, onSave: (Book) -> Unit) {
+    val uiLanguage = LocalAppLanguage.current
     var title by rememberSaveable { mutableStateOf(book.title) }
     var author by rememberSaveable { mutableStateOf(book.author) }
     var publisher by rememberSaveable { mutableStateOf(book.publisher) }
     var year by rememberSaveable { mutableStateOf(book.year) }
     var genre by rememberSaveable { mutableStateOf(book.genre) }
-    var language by rememberSaveable { mutableStateOf(book.language) }
+    var bookLanguageValue by rememberSaveable { mutableStateOf(book.language) }
     var totalPages by rememberSaveable { mutableStateOf(book.totalPages.toString()) }
     val pageCount = totalPages.toIntOrNull()
     val canSave = title.isNotBlank() && author.isNotBlank() && pageCount != null && pageCount > 0
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Редактировать книгу") },
+        title = { Text(tr("editBook", uiLanguage)) },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(420.dp)) {
-                item { EditField("Название", title) { title = it } }
-                item { EditField("Автор", author) { author = it } }
-                item { EditField("Издательство", publisher) { publisher = it } }
-                item { EditField("Год", year, KeyboardType.Number) { year = it.filter(Char::isDigit) } }
-                item { EditField("Жанр", genre) { genre = it } }
-                item { EditField("Язык", language) { language = it } }
-                item { EditField("Количество страниц", totalPages, KeyboardType.Number) { totalPages = it.filter(Char::isDigit) } }
+                item { EditField(tr("title", uiLanguage), title) { title = it } }
+                item { EditField(tr("author", uiLanguage), author) { author = it } }
+                item { EditField(tr("publisher", uiLanguage), publisher) { publisher = it } }
+                item { EditField(tr("year", uiLanguage), year, KeyboardType.Number) { year = it.filter(Char::isDigit) } }
+                item { EditField(tr("genre", uiLanguage), genre) { genre = it } }
+                item { EditField(tr("bookLanguage", uiLanguage), bookLanguageValue) { bookLanguageValue = it } }
+                item { EditField(tr("pages", uiLanguage), totalPages, KeyboardType.Number) { totalPages = it.filter(Char::isDigit) } }
             }
         },
         confirmButton = {
             TextButton(enabled = canSave, onClick = {
-                onSave(book.copy(title = title.trim(), author = author.trim(), publisher = publisher.trim(), year = year.trim(), genre = genre.trim(), language = language.trim(), totalPages = pageCount!!, readPages = book.readPages.coerceAtMost(pageCount)))
-            }) { Text("Сохранить") }
+                onSave(book.copy(title = title.trim(), author = author.trim(), publisher = publisher.trim(), year = year.trim(), genre = genre.trim(), language = bookLanguageValue.trim(), totalPages = pageCount!!, readPages = book.readPages.coerceAtMost(pageCount)))
+            }) { Text(tr("save", uiLanguage)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("cancel", uiLanguage)) } }
     )
 }
 
@@ -786,9 +1003,10 @@ private fun progressPercent(book: Book): String = "${(progressValue(book) * 100)
 
 @Composable
 private fun EmptyScreen() {
+    val language = LocalAppLanguage.current
     Scaffold { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-            Text("Здесь пока ничего нет", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("emptyLibrary", language), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -800,9 +1018,48 @@ private fun SettingsScreen(theme: AppTheme, language: AppLanguage, onThemeChange
             val currentLanguage = LocalAppLanguage.current
             Text(tr("settings", currentLanguage), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(24.dp))
-            SettingGroup(tr("theme", currentLanguage), listOf("Светлая" to AppTheme.LIGHT.name, "Тёмная" to AppTheme.DARK.name, "Системная" to AppTheme.SYSTEM.name), theme.name) { value -> onThemeChange(AppTheme.valueOf(value)) }
+            ThemeSelector(theme, tr("theme", currentLanguage), onThemeChange)
             Spacer(Modifier.height(24.dp))
             SettingGroup(tr("language", currentLanguage), listOf("Русский" to AppLanguage.RUSSIAN.name, "English" to AppLanguage.ENGLISH.name, "Deutsch" to AppLanguage.GERMAN.name, "Язык системы" to AppLanguage.SYSTEM.name), language.name) { value -> onLanguageChange(AppLanguage.valueOf(value)) }
+        }
+    }
+}
+
+@Composable
+private fun ThemeSelector(theme: AppTheme, title: String, onSelect: (AppTheme) -> Unit) {
+    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+    Spacer(Modifier.height(8.dp))
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .clickable {
+                onSelect(if (theme == AppTheme.DARK) AppTheme.LIGHT else AppTheme.DARK)
+            },
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shadowElevation = 1.dp
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .padding(4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 2.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        if (theme == AppTheme.DARK) "☾" else "☼",
+                        fontSize = 25.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
         }
     }
 }
@@ -854,9 +1111,10 @@ private fun SettingGroup(title: String, options: List<Pair<String, String>>, sel
 
 @Composable
 private fun EmptySearchResult() {
+    val language = LocalAppLanguage.current
     Column(Modifier.fillMaxWidth().padding(top = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Книги не найдены", style = MaterialTheme.typography.titleMedium)
-        Text("Попробуйте изменить запрос или фильтр", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("notFound", language), style = MaterialTheme.typography.titleMedium)
+        Text(tr("notFoundHint", language), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
