@@ -2,6 +2,8 @@ package com.example.book
 
 import android.os.Bundle
 import android.content.Intent
+import android.content.Context
+import android.content.res.Configuration
 import android.content.ContentValues
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -52,6 +54,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -86,10 +89,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,11 +110,29 @@ import java.util.Locale
 private enum class AppTheme { LIGHT, DARK }
 private enum class AppLanguage { RUSSIAN, ENGLISH, GERMAN, SYSTEM }
 private val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.RUSSIAN }
-
-private fun tr(key: String, language: AppLanguage): String = when (language) {
-    AppLanguage.ENGLISH -> mapOf("library" to "Library", "empty" to "Statistics", "settings" to "Settings", "myLibrary" to "My library", "subtitle" to "Books you want to return to", "search" to "Search books", "myBooks" to "My books", "theme" to "Theme", "language" to "Language", "delete" to "Delete", "selected" to "Selected", "addBook" to "Add book", "title" to "Title", "author" to "Author", "pages" to "Number of pages", "add" to "Add", "cancel" to "Cancel", "cover" to "Cover photo", "choosePhoto" to "Choose photo", "takePhoto" to "Take photo", "removePhoto" to "Remove photo", "changeCover" to "Change cover", "photoHint" to "Choose a photo or take a picture.", "photoExists" to "A photo is already set.", "readingProgress" to "Reading progress", "tapProgress" to "Tap the bar to change progress", "pagesOf" to "pages", "aboutBook" to "About the book", "publisher" to "Publisher", "year" to "Year", "genre" to "Genre", "bookLanguage" to "Language", "personalRating" to "Personal rating", "notes" to "Notes", "noNotes" to "No notes", "readPages" to "Pages read", "save" to "Save", "editBook" to "Edit book", "nothing" to "Nothing here yet", "notFound" to "No books found", "tryAgain" to "Try changing the query or filter", "all" to "All", "reading" to "Reading", "planned" to "Planned", "finished" to "Finished", "liked" to "Liked", "neutral" to "50/50", "disliked" to "Disliked", "systemLanguage" to "System language", "statusAll" to "All", "statusReading" to "Reading", "statusPlanned" to "Planned", "statusFinished" to "Finished", "ratingLiked" to "Liked", "ratingNeutral" to "50/50", "ratingDisliked" to "Disliked", "emptyLibrary" to "Nothing here yet", "notFoundHint" to "Try changing the query or filter", "pagesProgress" to "Pages %s of %s")[key] ?: key
-    AppLanguage.GERMAN -> mapOf("library" to "Bibliothek", "empty" to "Statistik", "settings" to "Einstellungen", "myLibrary" to "Meine Bibliothek", "subtitle" to "Bücher, zu denen man zurückkehren möchte", "search" to "Bücher suchen", "myBooks" to "Meine Bücher", "theme" to "Darstellung", "language" to "Sprache", "delete" to "Löschen", "selected" to "Ausgewählt", "addBook" to "Buch hinzufügen", "title" to "Titel", "author" to "Autor", "pages" to "Seitenzahl", "add" to "Hinzufügen", "cancel" to "Abbrechen", "cover" to "Titelbild", "choosePhoto" to "Foto auswählen", "takePhoto" to "Foto aufnehmen", "removePhoto" to "Titelbild entfernen", "changeCover" to "Titelbild ändern", "photoHint" to "Foto auswählen oder aufnehmen.", "photoExists" to "Ein Foto ist bereits festgelegt.", "readingProgress" to "Lesefortschritt", "tapProgress" to "Tippen, um den Fortschritt zu ändern", "pagesOf" to "Seiten", "aboutBook" to "Über das Buch", "publisher" to "Verlag", "year" to "Jahr", "genre" to "Genre", "bookLanguage" to "Sprache", "personalRating" to "Persönliche Bewertung", "notes" to "Notizen", "noNotes" to "Keine Notizen", "readPages" to "Gelesene Seiten", "save" to "Speichern", "editBook" to "Buch bearbeiten", "nothing" to "Noch nichts hier", "notFound" to "Keine Bücher gefunden", "tryAgain" to "Suchbegriff oder Filter ändern", "all" to "Alle", "reading" to "Lese ich", "planned" to "Geplant", "finished" to "Gelesen", "liked" to "Gefällt mir", "neutral" to "50/50", "disliked" to "Gefällt mir nicht", "systemLanguage" to "Systemsprache", "statusAll" to "Alle", "statusReading" to "Lese ich", "statusPlanned" to "Geplant", "statusFinished" to "Gelesen", "ratingLiked" to "Gefällt mir", "ratingNeutral" to "50/50", "ratingDisliked" to "Gefällt mir nicht", "emptyLibrary" to "Noch nichts hier", "notFoundHint" to "Suchbegriff oder Filter ändern", "pagesProgress" to "Seiten %s von %s")[key] ?: key
-    else -> mapOf("library" to "Библиотека", "empty" to "Статистика", "settings" to "Настройки", "myLibrary" to "Моя библиотека", "subtitle" to "Книги, к которым хочется возвращаться", "search" to "Поиск книг", "myBooks" to "Мои книги", "theme" to "Тема", "language" to "Язык", "delete" to "Удалить", "selected" to "Выбрано", "addBook" to "Добавить книгу", "title" to "Название", "author" to "Автор", "pages" to "Количество страниц", "add" to "Добавить", "cancel" to "Отмена", "cover" to "Фото обложки", "choosePhoto" to "Выбрать фото", "takePhoto" to "Снять фото", "removePhoto" to "Удалить фото", "changeCover" to "Изменить обложку", "photoHint" to "Выберите фотографию или сделайте снимок.", "photoExists" to "Фото уже установлено.", "readingProgress" to "Прогресс чтения", "tapProgress" to "Нажмите на полоску, чтобы изменить прогресс", "pagesOf" to "страниц", "aboutBook" to "О книге", "publisher" to "Издательство", "year" to "Год", "genre" to "Жанр", "bookLanguage" to "Язык", "personalRating" to "Личная оценка", "notes" to "Заметки", "noNotes" to "Нет заметок", "readPages" to "Прочитано страниц", "save" to "Сохранить", "editBook" to "Редактировать книгу", "nothing" to "Здесь пока ничего нет", "notFound" to "Книги не найдены", "tryAgain" to "Попробуйте изменить запрос или фильтр", "all" to "Все", "reading" to "Читаю", "planned" to "В планах", "finished" to "Прочитано", "liked" to "Понравилось", "neutral" to "50/50", "disliked" to "Не понравилось", "systemLanguage" to "Язык системы", "statusAll" to "Все", "statusReading" to "Читаю", "statusPlanned" to "В планах", "statusFinished" to "Прочитано", "ratingLiked" to "Понравилось", "ratingNeutral" to "50/50", "ratingDisliked" to "Не понравилось", "emptyLibrary" to "Здесь пока ничего нет", "notFoundHint" to "Попробуйте изменить запрос или фильтр", "pagesProgress" to "Страницы %s из %s")[key] ?: key
+private lateinit var resourceContext: Context
+private val stringIds = mapOf(
+    "library" to R.string.library, "empty" to R.string.empty, "welcomeMessage" to R.string.welcome_message,
+    "settings" to R.string.settings, "myLibrary" to R.string.my_library, "subtitle" to R.string.subtitle,
+    "search" to R.string.search, "myBooks" to R.string.my_books, "theme" to R.string.theme, "language" to R.string.language,
+    "delete" to R.string.delete, "selected" to R.string.selected, "addBook" to R.string.add_book, "title" to R.string.title,
+    "author" to R.string.author, "pages" to R.string.pages, "add" to R.string.add, "cancel" to R.string.cancel,
+    "cover" to R.string.cover, "choosePhoto" to R.string.choose_photo, "takePhoto" to R.string.take_photo,
+    "removePhoto" to R.string.remove_photo, "changeCover" to R.string.change_cover, "photoHint" to R.string.photo_hint,
+    "photoExists" to R.string.photo_exists, "readingProgress" to R.string.reading_progress, "tapProgress" to R.string.tap_progress,
+    "pagesOf" to R.string.pages_of, "aboutBook" to R.string.about_book, "publisher" to R.string.publisher, "year" to R.string.year,
+    "genre" to R.string.genre, "bookLanguage" to R.string.book_language, "personalRating" to R.string.personal_rating,
+    "notes" to R.string.notes, "noNotes" to R.string.no_notes, "readPages" to R.string.read_pages, "save" to R.string.save,
+    "editBook" to R.string.edit_book, "nothing" to R.string.nothing, "notFound" to R.string.not_found, "tryAgain" to R.string.try_again,
+    "all" to R.string.all, "reading" to R.string.reading, "planned" to R.string.planned, "finished" to R.string.finished,
+    "liked" to R.string.liked, "neutral" to R.string.neutral, "disliked" to R.string.disliked, "systemLanguage" to R.string.system_language,
+    "emptyLibrary" to R.string.nothing, "notFoundHint" to R.string.try_again, "languageRussian" to R.string.language_russian, "languageEnglish" to R.string.language_english, "languageGerman" to R.string.language_german, "valueNotSet" to R.string.value_not_set, "statusAll" to R.string.all, "statusReading" to R.string.reading, "statusPlanned" to R.string.planned, "statusFinished" to R.string.finished, "ratingLiked" to R.string.liked, "ratingNeutral" to R.string.neutral, "ratingDisliked" to R.string.disliked, "pagesProgress" to R.string.pages_progress
+)
+private fun tr(key: String, language: AppLanguage): String {
+    val id = stringIds[key] ?: return key
+    val locale = when (effectiveLanguage(language)) { AppLanguage.ENGLISH -> "en"; AppLanguage.GERMAN -> "de"; else -> "ru" }
+    val config = Configuration(resourceContext.resources.configuration).apply { setLocale(Locale(locale)) }
+    return resourceContext.createConfigurationContext(config).getString(id)
 }
 
 private fun effectiveLanguage(language: AppLanguage): AppLanguage = if (language != AppLanguage.SYSTEM) language else when (Locale.getDefault().language) {
@@ -119,9 +142,9 @@ private fun effectiveLanguage(language: AppLanguage): AppLanguage = if (language
 }
 
 private fun bookLanguage(language: AppLanguage): String = when (effectiveLanguage(language)) {
-    AppLanguage.ENGLISH -> "English"
-    AppLanguage.GERMAN -> "Deutsch"
-    else -> "Русский"
+    AppLanguage.ENGLISH -> tr("languageEnglish", language)
+    AppLanguage.GERMAN -> tr("languageGerman", language)
+    else -> tr("languageRussian", language)
 }
 
 class MainActivity : ComponentActivity() {
@@ -131,6 +154,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        resourceContext = this
         enableEdgeToEdge()
         getSharedPreferences("book_settings", MODE_PRIVATE).edit()
             .putLong("last_opened_at", System.currentTimeMillis()).apply()
@@ -176,7 +200,7 @@ private data class Book(
     val publisher: String = "",
     val year: String = "",
     val genre: String = "",
-    val language: String = "Русский",
+    val language: String = "",
     val totalPages: Int,
     val readPages: Int,
     val rating: PersonalRating? = null,
@@ -190,8 +214,8 @@ private data class Book(
             else -> BookStatus.PLANNED
         }
     fun progress(language: AppLanguage): String = tr("pagesProgress", language)
-        .replaceFirst("%s", readPages.toString())
-        .replaceFirst("%s", totalPages.toString())
+        .replaceFirst("%1\$s", readPages.toString())
+        .replaceFirst("%2\$s", totalPages.toString())
 }
 
 @Entity(tableName = "books", primaryKeys = ["title", "author"])
@@ -201,7 +225,7 @@ data class BookEntity(
     val publisher: String = "",
     val year: String = "",
     val genre: String = "",
-    val language: String = "Русский",
+    val language: String = "",
     val totalPages: Int,
     val readPages: Int,
     val rating: String? = null,
@@ -259,6 +283,7 @@ private fun decodeBook(value: String): Book? {
 @Composable
 fun BookApp(openBookTitle: String? = null, openBookAuthor: String? = null, focusRating: Boolean = false) {
     val context = LocalContext.current
+    resourceContext = context
     val preferences = remember { context.getSharedPreferences("book_settings", android.content.Context.MODE_PRIVATE) }
     val database = remember {
         Room.databaseBuilder(context, BookDatabase::class.java, "books.db")
@@ -837,10 +862,10 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged
                     Spacer(Modifier.height(28.dp))
                     Text(tr("aboutBook", language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(8.dp))
-                    Text("${tr("publisher", language)}: ${book.publisher.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${tr("year", language)}: ${book.year.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${tr("genre", language)}: ${book.genre.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("${tr("bookLanguage", language)}: ${book.language.ifBlank { "—" }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${tr("publisher", language)}: ${book.publisher.ifBlank { tr("valueNotSet", language) }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${tr("year", language)}: ${book.year.ifBlank { tr("valueNotSet", language) }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${tr("genre", language)}: ${book.genre.ifBlank { tr("valueNotSet", language) }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${tr("bookLanguage", language)}: ${book.language.ifBlank { tr("valueNotSet", language) }}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                      Spacer(Modifier.height(14.dp))
                       Text(tr("personalRating", language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                      Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
@@ -876,7 +901,7 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged
         var pickerPage by remember { mutableStateOf(readPages) }
         AlertDialog(
             onDismissRequest = { showPageWheel = false },
-            title = { Text("Прогресс чтения") },
+            title = { Text(tr("readingProgress", language)) },
             text = {
                 PageWheelPicker(
                     currentPage = pickerPage,
@@ -889,10 +914,10 @@ private fun BookDetailsScreen(book: Book, onBack: () -> Unit, onReadPagesChanged
                     readPages = pickerPage
                     onReadPagesChanged(pickerPage)
                     showPageWheel = false
-                }) { Text("Сохранить") }
+                }) { Text(tr("save", language)) }
             },
             dismissButton = {
-                TextButton(onClick = { showPageWheel = false }) { Text("Отмена") }
+                TextButton(onClick = { showPageWheel = false }) { Text(tr("cancel", language)) }
             }
         )
     }
@@ -1005,8 +1030,49 @@ private fun progressPercent(book: Book): String = "${(progressValue(book) * 100)
 private fun EmptyScreen() {
     val language = LocalAppLanguage.current
     Scaffold { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-            Text(tr("emptyLibrary", language), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                tonalElevation = 2.dp,
+                shadowElevation = 3.dp
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(72.dp).background(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            CircleShape
+                        ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_book),
+                            contentDescription = null,
+                            modifier = Modifier.size(34.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Text(
+                        tr("welcomeMessage", language),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Box(
+                        modifier = Modifier.width(48.dp).height(4.dp)
+                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp))
+                    )
+                }
+            }
         }
     }
 }
@@ -1020,7 +1086,7 @@ private fun SettingsScreen(theme: AppTheme, language: AppLanguage, onThemeChange
             Spacer(Modifier.height(24.dp))
             ThemeSelector(theme, tr("theme", currentLanguage), onThemeChange)
             Spacer(Modifier.height(24.dp))
-            SettingGroup(tr("language", currentLanguage), listOf("Русский" to AppLanguage.RUSSIAN.name, "English" to AppLanguage.ENGLISH.name, "Deutsch" to AppLanguage.GERMAN.name, "Язык системы" to AppLanguage.SYSTEM.name), language.name) { value -> onLanguageChange(AppLanguage.valueOf(value)) }
+            SettingGroup(tr("language", currentLanguage), listOf(tr("languageRussian", currentLanguage) to AppLanguage.RUSSIAN.name, tr("languageEnglish", currentLanguage) to AppLanguage.ENGLISH.name, tr("languageGerman", currentLanguage) to AppLanguage.GERMAN.name, tr("systemLanguage", currentLanguage) to AppLanguage.SYSTEM.name), language.name) { value -> onLanguageChange(AppLanguage.valueOf(value)) }
         }
     }
 }

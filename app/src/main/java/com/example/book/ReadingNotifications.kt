@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.content.res.Configuration
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -34,21 +35,18 @@ private const val CAMERA_ICON = android.R.drawable.ic_menu_camera
 private fun notificationText(context: Context, key: String, title: String = "", author: String = ""): String {
     val language = context.getSharedPreferences("book_settings", Context.MODE_PRIVATE)
         .getString("language", "RUSSIAN") ?: "RUSSIAN"
+    val locale = when (language) { "ENGLISH" -> "en"; "GERMAN" -> "de"; else -> "ru" }
+    val localizedContext = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(java.util.Locale(locale)) })
+    val resourceName = when (key) {
+        "completionTitle1" -> "completion_title_1"; "completionTitle2" -> "completion_title_2"; "completionTitle3" -> "completion_title_3"
+        "reminderIdleTitle" -> "reminder_idle_title"; "reminderIdleBody" -> "reminder_idle_body"; "continueTitle" -> "continue_title"
+        "nearFinishTitle" -> "near_finish_title"; "nearFinishBody" -> "near_finish_body"; "escapeTitle" -> "escape_title"; "escapeBody" -> "escape_body"
+        "pauseTitle" -> "pause_title"; "pauseBody" -> "pause_body"; else -> return ""
+    }
+    val id = localizedContext.resources.getIdentifier(resourceName, "string", context.packageName)
     return when (key) {
-        "completionTitle1" -> when (language) { "ENGLISH" -> "You finished the book, let's rate it."; "GERMAN" -> "Sie haben das Buch gelesen – bewerten wir es."; else -> "Вы прочитали книгу, давайте её оценим." }
-        "completionTitle2" -> when (language) { "ENGLISH" -> "Book completed! Share your impressions."; "GERMAN" -> "Das Buch ist gelesen! Teilen Sie Ihre Eindrücke."; else -> "Книга «$title» прочитана! Поделитесь впечатлениями." }
-        "completionTitle3" -> when (language) { "ENGLISH" -> "Final reached — rate the book."; "GERMAN" -> "Das Finale ist erreicht – bewerten Sie das Buch."; else -> "Финал достигнут — самое время поставить личную оценку книге «$title»." }
-        "completionBody" -> ""
-         "reminderIdleTitle" -> when (language) { "ENGLISH" -> "Time to open the library."; "GERMAN" -> "Zeit, die Bibliothek zu öffnen."; else -> "Самое время открыть библиотеку." }
-         "reminderIdleBody" -> when (language) { "ENGLISH" -> "Read a few pages today."; "GERMAN" -> "Lesen Sie heute ein paar Seiten."; else -> "Прочитайте сегодня несколько страниц." }
-        "continueTitle" -> when (language) { "ENGLISH" -> "\u00ab$title\u00bb is waiting for you."; "GERMAN" -> "\u00ab$title\u00bb wartet auf Sie."; else -> "«$title» ждёт продолжения." }
-        "nearFinishTitle" -> when (language) { "ENGLISH" -> "The finale is near!"; "GERMAN" -> "Das Finale ist nah!"; else -> "До финала недалеко!" }
-        "nearFinishBody" -> when (language) { "ENGLISH" -> "\u00ab$title\u00bb — $author% remaining."; "GERMAN" -> "\u00ab$title\u00bb – noch $author %."; else -> "«$title» — осталось $author%." }
-        "escapeTitle" -> when (language) { "ENGLISH" -> "Time to escape reality!"; "GERMAN" -> "Zeit, der Realität zu entfliehen!"; else -> "Время сбежать от реальности!" }
-        "escapeBody" -> when (language) { "ENGLISH" -> "What shall we read today?"; "GERMAN" -> "Was lesen wir heute?"; else -> "Что почитаем сегодня?" }
-         "pauseTitle" -> when (language) { "ENGLISH" -> "Take a break"; "GERMAN" -> "Machen Sie eine Pause"; else -> "Сделайте паузу" }
-         "pauseBody" -> when (language) { "ENGLISH" -> "Launch a favorite game or watch a movie."; "GERMAN" -> "Starten Sie ein Lieblingsspiel oder sehen Sie einen Film."; else -> "Запустите любимую игру или посмотрите фильм." }
-        else -> ""
+        "completionTitle2", "completionTitle3", "continueTitle", "nearFinishBody" -> localizedContext.getString(id, title, author)
+        else -> localizedContext.getString(id)
     }
 }
 
@@ -73,10 +71,10 @@ private fun ensureNotificationChannels(context: Context) {
 
 private fun localizedChannelName(context: Context, kind: String): String {
     val language = context.getSharedPreferences("book_settings", Context.MODE_PRIVATE).getString("language", "RUSSIAN")
-    return when (kind) {
-        "completion" -> when (language) { "ENGLISH" -> "Book completion"; "GERMAN" -> "Buchabschluss"; else -> "Завершение книги" }
-        else -> when (language) { "ENGLISH" -> "Reading reminders"; "GERMAN" -> "Leseerinnerungen"; else -> "Напоминания о чтении" }
-    }
+    val key = if (kind == "completion") "notification_channel_completion" else "notification_channel_reminders"
+    val locale = when (language) { "ENGLISH" -> "en"; "GERMAN" -> "de"; else -> "ru" }
+    val localizedContext = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(java.util.Locale(locale)) })
+    return localizedContext.getString(localizedContext.resources.getIdentifier(key, "string", context.packageName))
 }
 
 private fun openBookIntent(context: Context, title: String, author: String, focusRating: Boolean): PendingIntent {
@@ -113,7 +111,7 @@ fun showBookCompletedNotification(context: Context, title: String, author: Strin
         .notify(COMPLETION_NOTIFICATION_ID + (title + author).hashCode(), notification)
 }
 
-private class ReadingReminderWorker(
+class ReadingReminderWorker(
     appContext: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {

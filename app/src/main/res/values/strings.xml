@@ -1,3 +1,60 @@
 <resources>
     <string name="app_name">Dasar</string>
+    <string name="library">Библиотека</string>
+    <string name="empty">Благодарность</string>
+    <string name="welcome_message">Мы рады, что вы скачали наше приложение!</string>
+    <string name="settings">Настройки</string>
+    <string name="my_library">Моя библиотека</string>
+    <string name="subtitle">Книги, к которым хочется возвращаться</string>
+    <string name="search">Поиск книг</string>
+    <string name="my_books">Мои книги</string>
+    <string name="theme">Тема</string>
+    <string name="language">Язык</string>
+    <string name="delete">Удалить</string>
+    <string name="selected">Выбрано</string>
+    <string name="add_book">Добавить книгу</string>
+    <string name="title">Название</string>
+    <string name="author">Автор</string>
+    <string name="pages">Количество страниц</string>
+    <string name="add">Добавить</string>
+    <string name="cancel">Отмена</string>
+    <string name="cover">Фото обложки</string>
+    <string name="choose_photo">Выбрать фото</string>
+    <string name="take_photo">Снять фото</string>
+    <string name="remove_photo">Удалить фото</string>
+    <string name="change_cover">Изменить обложку</string>
+    <string name="photo_hint">Выберите фотографию или сделайте снимок.</string>
+    <string name="photo_exists">Фото уже установлено.</string>
+    <string name="reading_progress">Прогресс чтения</string>
+    <string name="tap_progress">Нажмите на полоску, чтобы изменить прогресс</string>
+    <string name="pages_of">страниц</string>
+    <string name="about_book">О книге</string>
+    <string name="publisher">Издательство</string>
+    <string name="year">Год</string>
+    <string name="genre">Жанр</string>
+    <string name="book_language">Язык</string>
+    <string name="personal_rating">Личная оценка</string>
+    <string name="notes">Заметки</string>
+    <string name="no_notes">Нет заметок</string>
+    <string name="read_pages">Прочитано страниц</string>
+    <string name="save">Сохранить</string>
+    <string name="edit_book">Редактировать книгу</string>
+    <string name="nothing">Здесь пока ничего нет</string>
+    <string name="not_found">Книги не найдены</string>
+    <string name="try_again">Попробуйте изменить запрос или фильтр</string>
+    <string name="all">Все</string><string name="reading">Читаю</string><string name="planned">В планах</string><string name="finished">Прочитано</string>
+    <string name="liked">Понравилось</string><string name="neutral">50/50</string><string name="disliked">Не понравилось</string>
+    <string name="system_language">Язык системы</string>
+    <string name="pages_progress">Страницы %1$s из %2$s</string>
+    <string name="selected_count">%1$s %2$d</string>
+    <string name="publisher_value">Издательство: %1$s</string><string name="year_value">Год: %1$s</string><string name="genre_value">Жанр: %1$s</string><string name="book_language_value">Язык: %1$s</string>
+    <string name="value_not_set">—</string>
+    <string name="language_russian">Русский</string><string name="language_english">English</string><string name="language_german">Deutsch</string>
+    <string name="completion_title_1">Вы прочитали книгу, давайте её оценим.</string>
+    <string name="completion_title_2">Книга «%1$s» прочитана! Поделитесь впечатлениями.</string>
+    <string name="completion_title_3">Финал достигнут — самое время поставить личную оценку книге «%1$s».</string>
+    <string name="reminder_idle_title">Самое время открыть библиотеку.</string><string name="reminder_idle_body">Прочитайте сегодня несколько страниц.</string>
+    <string name="continue_title">«%1$s» ждёт продолжения.</string><string name="near_finish_title">До финала недалеко!</string><string name="near_finish_body">«%1$s» — осталось %2$s%%.</string>
+    <string name="escape_title">Время сбежать от реальности!</string><string name="escape_body">Что почитаем сегодня?</string><string name="pause_title">Сделайте паузу</string><string name="pause_body">Запустите любимую игру или посмотрите фильм.</string>
+    <string name="notification_channel_completion">Завершение книги</string><string name="notification_channel_reminders">Напоминания о чтении</string>
 </resources>
